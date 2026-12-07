@@ -1,0 +1,22 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.netlify.berekatenants.twa",
+      "sha256_cert_fingerprints": [
+        "E3:FE:7D:11:F2:17:91:04:0D:FA:13:CA:28:B2:45:6E:26:59:9D:91:6F:B3:47:55:34:73:BD:6A:18:8B:BE:D9"
+      ]
+    }
+  }
+]
+```[cite: 15, 16]
+
+* **Verification:** Make sure there are no red squiggly lines on `assetlinks.json` in VS Code and the JSON bracket structure is intact[cite: 15, 16].
+
+### 2. Fix the Out-of-Memory Error During `npm run build`
+Vite / Rollup ran out of Node heap memory while bundling[cite: 16]. In PowerShell inside `C:\bereka-tekeray-mezgeb\bereka-tenant-register`, increase Node's memory limit and run the build again[cite: 16]:
+
+```powershell
+$env:NODE_OPTIONS="--max-old-space-size=4096"
+npm run build
