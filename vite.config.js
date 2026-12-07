@@ -33,6 +33,21 @@ export default defineConfig({
             type: 'image/png',
             purpose: 'any'
           }
+        ],
+
+        screenshots: [
+          {
+            src: '/screenshot-desktop.png',
+            sizes: '1280x720',
+            type: 'image/png',
+            form_factor: 'wide'
+          },
+          {
+            src: '/screenshot-mobile.png',
+            sizes: '390x844',
+            type: 'image/png',
+            form_factor: 'narrow'
+          }
         ]
       }
     })
