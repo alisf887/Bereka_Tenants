@@ -1,12 +1,8 @@
-[
-  {
-    "relation": ["delegate_permission/common.handle_all_urls"],
-    "target": {
-      "namespace": "android_app",
-      "package_name": "YOUR.PACKAGE.NAME",
-      "sha256_cert_fingerprints": [
-        "YOUR:SHA256:FINGERPRINT"
-      ]
-    }
-  }
-]
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.netlify.berekatenants.twa",
+        "sha256_cert_fingerprints": ["E3:FE:7D:11:F2:17:91:04:0D:FA:13:CA:28:B2:45:6E:26:59:9D:91:6F:B3:47:55:34:73:BD:6A:18:8B:BE:D9"]
+      }
+    }]
