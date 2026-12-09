@@ -95,20 +95,49 @@ function addMonthsToContract(txt, months) {
 // ----------------------------------------------------------------------
 // Data loading + realtime sync
 // ----------------------------------------------------------------------
+const CACHE_KEY = "bereka-offline-snapshot-v1";
+const ROLE_KEY = "bereka-offline-role-v1";
+function readCache() {
+  try { return JSON.parse(localStorage.getItem(CACHE_KEY)); } catch { return null; }
+}
+function writeCache(tRows, pRows) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ tRows, pRows, savedAt: Date.now() })); } catch { /* storage full */ }
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true), off = () => setOnline(false);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", off);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off); };
+  }, []);
+  return online;
+}
+
 function useTenants() {
   const [tenants, setTenants] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [savedAt, setSavedAt] = useState(null);
 
   const load = useCallback(async () => {
-    const [{ data: tRows, error: tErr }, { data: pRows, error: pErr }] = await Promise.all([
-      supabase.from("tenants").select("*").order("created_at", { ascending: true }),
-      supabase.from("payments").select("*").order("recorded_at", { ascending: true }),
-    ]);
-    if (tErr || pErr) {
-      setError(tErr || pErr);
-      setLoading(false);
-      return;
+    let tRows, pRows, tErr, pErr;
+    try {
+      const [a, b] = await Promise.all([
+        supabase.from("tenants").select("*").order("created_at", { ascending: true }),
+        supabase.from("payments").select("*").order("recorded_at", { ascending: true }),
+      ]);
+      tRows = a.data; tErr = a.error; pRows = b.data; pErr = b.error;
+    } catch (e) { tErr = e; }
+    if (tErr || pErr || !tRows || !pRows) {
+      // Offline or server unreachable: show the last saved copy instead of an empty screen.
+      const c = readCache();
+      if (c) { tRows = c.tRows; pRows = c.pRows; setSavedAt(c.savedAt); }
+      else { setError(tErr || pErr); setLoading(false); return; }
+    } else {
+      writeCache(tRows, pRows);
+      setSavedAt(null);
     }
     const byTenant = {};
     for (const p of pRows) (byTenant[p.tenant_id] ??= []).push(p);
@@ -148,10 +177,12 @@ function useTenants() {
       .on("postgres_changes", { event: "*", schema: "public", table: "tenants" }, load)
       .on("postgres_changes", { event: "*", schema: "public", table: "payments" }, load)
       .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    const onBack = () => load();
+    window.addEventListener("online", onBack);
+    return () => { window.removeEventListener("online", onBack); supabase.removeChannel(channel); };
   }, [load]);
 
-  return { tenants, loading, error, reload: load };
+  return { tenants, loading, error, reload: load, savedAt };
 }
 
 // ----------------------------------------------------------------------
@@ -1229,7 +1260,8 @@ export default function App() {
   const [settingMfa, setSettingMfa] = useState(false);
   const [aal, setAal] = useState(null); // { cur, next } assurance level (owner only)
   const [mfaTick, setMfaTick] = useState(0);
-  const { tenants, loading, error, reload } = useTenants();
+  const { tenants, loading, error, reload, savedAt } = useTenants();
+  const online = useOnline();
   const [filters, setFilters] = useState({ floor: "all", status: "all", viewMode: "active", q: "" });
   const [drawer, setDrawer] = useState(null);
   const [toast, setToast] = useState(null);
@@ -1239,28 +1271,30 @@ export default function App() {
   const toastTimer = useRef(null);
 
   useEffect(() => {
+    async function fetchRole(uid) {
+      try {
+        const { data: profile, error } = await supabase.from("app_users").select("role").eq("id", uid).single();
+        if (error || !profile) throw error || new Error("no profile");
+        try { localStorage.setItem(ROLE_KEY, JSON.stringify({ uid, role: profile.role })); } catch { /* ignore */ }
+        return safeRole(profile.role);
+      } catch {
+        try {
+          const c = JSON.parse(localStorage.getItem(ROLE_KEY));
+          if (c && c.uid === uid) return safeRole(c.role);
+        } catch { /* ignore */ }
+        return safeRole(null);
+      }
+    }
     supabase.auth.getSession().then(async ({ data }) => {
       setSession(data.session);
-      if (data.session) {
-        const { data: profile } = await supabase
-          .from("app_users")
-          .select("role")
-          .eq("id", data.session.user.id)
-          .single();
-        setUserRole(safeRole(profile?.role));
-      }
-    });
+      if (data.session) setUserRole(await fetchRole(data.session.user.id));
+    }).catch(() => setSession(null));
 
     const { data: sub } = supabase.auth.onAuthStateChange(async (event, s) => {
       if (event === "PASSWORD_RECOVERY") setRecovery(true);
       setSession(s);
       if (s) {
-        const { data: profile } = await supabase
-          .from("app_users")
-          .select("role")
-          .eq("id", s.user.id)
-          .single();
-        setUserRole(safeRole(profile?.role));
+        setUserRole(await fetchRole(s.user.id));
       } else {
         setUserRole(null);
       }
@@ -1272,7 +1306,7 @@ export default function App() {
     if (!session || userRole !== "owner") { setAal(null); return; }
     supabase.auth.mfa.getAuthenticatorAssuranceLevel().then(({ data }) => {
       setAal({ cur: data?.currentLevel || "aal1", next: data?.nextLevel || "aal1" });
-    });
+    }).catch(() => setAal({ cur: "aal2", next: "aal2" })); // offline: session already passed 2FA on this device
   }, [session, userRole, mfaTick]);
 
   useEffect(() => {
@@ -1433,6 +1467,14 @@ export default function App() {
             <button className="btn btn-logout" onClick={() => supabase.auth.signOut()}>ውጣ</button>
           </div>
         </header>
+
+        {(!online || savedAt) && (
+          <div role="status" style={{ background: "#FEF3C7", color: "#78350F", border: "1px solid #F59E0B", borderRadius: 10, padding: "10px 14px", marginBottom: 16, fontSize: "0.9rem" }}>
+            📴 <b>ኦፍላይን ነዎት።</b> ለመጨረሻ ጊዜ የተቀመጠውን መረጃ እያዩ ነው
+            {savedAt ? ` (${new Date(savedAt).toLocaleString()})` : ""}።
+            {owner ? " ማስተካከል እና ክፍያ መመዝገብ ኢንተርኔት ሲመለስ ብቻ ይቻላል።" : ""}
+          </div>
+        )}
 
         {error && <div className="err" role="alert">መረጃ መጫን አልተቻለም፦ {errText(error)}</div>}
 

@@ -9,7 +9,19 @@ export default defineConfig({
       registerType: 'autoUpdate',
 
       workbox: {
-        navigateFallbackDenylist: [/^\/\.well-known\//]
+        navigateFallbackDenylist: [/^\/\.well-known\//],
+        // Keep Google Fonts (Ethiopic font) available offline after first visit
+        runtimeCaching: [
+          {
+            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'google-fonts',
+              expiration: { maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 },
+              cacheableResponse: { statuses: [0, 200] }
+            }
+          }
+        ]
       },
 
       manifest: {
